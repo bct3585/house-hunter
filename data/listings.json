@@ -1,0 +1,147 @@
+{
+  "meta": {
+    "last_updated": "2026-12-29 08:00 AM EST"
+  },
+  "anchors": [
+    {
+      "id": "work",
+      "name": "Work (Downtown)",
+      "address": "150 Fayetteville St, Raleigh, NC",
+      "lat": 35.7786,
+      "lng": -78.6388,
+      "color": "#dc2626"
+    },
+    {
+      "id": "parents",
+      "name": "Parents' House",
+      "address": "300 S Academy St, Cary, NC",
+      "lat": 35.7852,
+      "lng": -78.7811,
+      "color": "#7c3aed"
+    },
+    {
+      "id": "grocery",
+      "name": "Grocery Store",
+      "address": "4209 Lassiter Mill Rd, Raleigh, NC",
+      "lat": 35.8371,
+      "lng": -78.6416,
+      "color": "#059669"
+    }
+  ],
+  "listings": [
+    {
+      "id": "h1",
+      "address": "1420 Glenwood Ave",
+      "city": "Raleigh, NC",
+      "price": 545000,
+      "beds": 3,
+      "baths": 2.5,
+      "sqft": 2150,
+      "property_type": "Single Family",
+      "source": "Zillow",
+      "url": "https://www.zillow.com/",
+      "lat": 35.7985,
+      "lng": -78.6542,
+      "commutes": {
+        "work": { "minutes": 8, "miles": 2.4 },
+        "parents": { "minutes": 18, "miles": 9.1 },
+        "grocery": { "minutes": 9, "miles": 3.2 }
+      }
+    },
+    {
+      "id": "h2",
+      "address": "812 Oak Ridge Rd",
+      "city": "Cary, NC",
+      "price": 465000,
+      "beds": 4,
+      "baths": 3,
+      "sqft": 2480,
+      "property_type": "Single Family",
+      "source": "Homes.com",
+      "url": "https://www.homes.com/",
+      "lat": 35.7941,
+      "lng": -78.7580,
+      "commutes": {
+        "work": { "minutes": 17, "miles": 8.6 },
+        "parents": { "minutes": 5, "miles": 1.8 },
+        "grocery": { "minutes": 16, "miles": 8.9 }
+      }
+    },
+    {
+      "id": "h3",
+      "address": "2205 Six Forks Rd #4B",
+      "city": "Raleigh, NC",
+      "price": 349000,
+      "beds": 2,
+      "baths": 2.5,
+      "sqft": 1540,
+      "property_type": "Townhouse",
+      "source": "Redfin",
+      "url": "https://www.redfin.com/",
+      "lat": 35.8295,
+      "lng": -78.6365,
+      "commutes": {
+        "work": { "minutes": 12, "miles": 4.7 },
+        "parents": { "minutes": 21, "miles": 11.4 },
+        "grocery": { "minutes": 3, "miles": 0.9 }
+      }
+    },
+    {
+      "id": "h4",
+      "address": "508 S Boylan Ave",
+      "city": "Raleigh, NC",
+      "price": 415000,
+      "beds": 2,
+      "baths": 2,
+      "sqft": 1320,
+      "property_type": "Condo",
+      "source": "Zillow",
+      "url": "https://www.zillow.com/",
+      "lat": 35.7745,
+      "lng": -78.6501,
+      "commutes": {
+        "work": { "minutes": 5, "miles": 1.1 },
+        "parents": { "minutes": 16, "miles": 8.3 },
+        "grocery": { "minutes": 14, "miles": 5.5 }
+      }
+    },
+    {
+      "id": "h5",
+      "address": "3310 Wade Ave",
+      "city": "Raleigh, NC",
+      "price": 625000,
+      "beds": 4,
+      "baths": 3.5,
+      "sqft": 2890,
+      "property_type": "Single Family",
+      "source": "Homes.com",
+      "url": "https://www.homes.com/",
+      "lat": 35.8032,
+      "lng": -78.6984,
+      "commutes": {
+        "work": { "minutes": 11, "miles": 4.8 },
+        "parents": { "minutes": 11, "miles": 5.4 },
+        "grocery": { "minutes": 10, "miles": 4.6 }
+      }
+    },
+    {
+      "id": "h6",
+      "address": "1140 Buck Jones Rd",
+      "city": "Cary, NC",
+      "price": 389000,
+      "beds": 3,
+      "baths": 2,
+      "sqft": 1760,
+      "property_type": "Townhouse",
+      "source": "Zillow",
+      "url": "https://www.zillow.com/",
+      "lat": 35.7712,
+      "lng": -78.7392,
+      "commutes": {
+        "work": { "minutes": 14, "miles": 7.2 },
+        "parents": { "minutes": 7, "miles": 3.1 },
+        "grocery": { "minutes": 18, "miles": 9.8 }
+      }
+    }
+  ]
+}

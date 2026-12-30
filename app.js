@@ -1,53 +1,20 @@
-// Built-in fallback so opening index.html directly via file:// works immediately.
-// On GitHub Pages, the app fetches ./data/listings.json automatically.
-const FALLBACK_DATA = {
-  meta: { last_updated: "Sample Data (Local Preview)" },
-  anchors: [
-    { id: "work", name: "Work (Downtown)", address: "150 Fayetteville St, Raleigh, NC", lat: 35.7786, lng: -78.6388, color: "#dc2626" },
-    { id: "parents", name: "Parents' House", address: "300 S Academy St, Cary, NC", lat: 35.7852, lng: -78.7811, color: "#7c3aed" },
-    { id: "grocery", name: "Grocery Store", address: "4209 Lassiter Mill Rd, Raleigh, NC", lat: 35.8371, lng: -78.6416, color: "#059669" }
-  ],
-  listings: [
-    {
-      id: "h1", address: "1420 Glenwood Ave", city: "Raleigh, NC", price: 545000, beds: 3, baths: 2.5, sqft: 2150,
-      property_type: "Single Family", source: "Zillow", url: "https://www.zillow.com/", lat: 35.7985, lng: -78.6542,
-      commutes: { work: { minutes: 8, miles: 2.4 }, parents: { minutes: 18, miles: 9.1 }, grocery: { minutes: 9, miles: 3.2 } }
-    },
-    {
-      id: "h2", address: "812 Oak Ridge Rd", city: "Cary, NC", price: 465000, beds: 4, baths: 3, sqft: 2480,
-      property_type: "Single Family", source: "Homes.com", url: "https://www.homes.com/", lat: 35.7941, lng: -78.7580,
-      commutes: { work: { minutes: 17, miles: 8.6 }, parents: { minutes: 5, miles: 1.8 }, grocery: { minutes: 16, miles: 8.9 } }
-    },
-    {
-      id: "h3", address: "2205 Six Forks Rd #4B", city: "Raleigh, NC", price: 349000, beds: 2, baths: 2.5, sqft: 1540,
-      property_type: "Townhouse", source: "Redfin", url: "https://www.redfin.com/", lat: 35.8295, lng: -78.6365,
-      commutes: { work: { minutes: 12, miles: 4.7 }, parents: { minutes: 21, miles: 11.4 }, grocery: { minutes: 3, miles: 0.9 } }
-    },
-    {
-      id: "h4", address: "508 S Boylan Ave", city: "Raleigh, NC", price: 415000, beds: 2, baths: 2, sqft: 1320,
-      property_type: "Condo", source: "Zillow", url: "https://www.zillow.com/", lat: 35.7745, lng: -78.6501,
-      commutes: { work: { minutes: 5, miles: 1.1 }, parents: { minutes: 16, miles: 8.3 }, grocery: { minutes: 14, miles: 5.5 } }
-    },
-    {
-      id: "h5", address: "3310 Wade Ave", city: "Raleigh, NC", price: 625000, beds: 4, baths: 3.5, sqft: 2890,
-      property_type: "Single Family", source: "Homes.com", url: "https://www.homes.com/", lat: 35.8032, lng: -78.6984,
-      commutes: { work: { minutes: 11, miles: 4.8 }, parents: { minutes: 11, miles: 5.4 }, grocery: { minutes: 10, miles: 4.6 } }
-    },
-    {
-      id: "h6", address: "1140 Buck Jones Rd", city: "Cary, NC", price: 389000, beds: 3, baths: 2, sqft: 1760,
-      property_type: "Townhouse", source: "Zillow", url: "https://www.zillow.com/", lat: 35.7712, lng: -78.7392,
-      commutes: { work: { minutes: 14, miles: 7.2 }, parents: { minutes: 7, miles: 3.1 }, grocery: { minutes: 18, miles: 9.8 } }
-    }
-  ]
-};
+// Auto-detect GitHub repo from GitHub Pages URL, with fallback to your repo
+const REPO_OWNER = window.location.hostname.endsWith("github.io")
+  ? window.location.hostname.split(".")[0]
+  : "Nick315100";
+const REPO_NAME = window.location.hostname.endsWith("github.io")
+  ? (window.location.pathname.split("/").filter(Boolean)[0] || "HouseFinder")
+  : "HouseFinder";
+const WORKFLOW_FILE = "update-listings.yml";
+const TOKEN_STORAGE_KEY = "house_hunter_gh_pat";
+const ANCHOR_COLORS = ["#dc2626", "#7c3aed", "#059669", "#d97706", "#0284c7", "#db2777"];
 
 let appData = null;
+let draftAnchors = [];
 let map = null;
 let houseMarkersLayer = null;
 let anchorMarkersLayer = null;
 const markerById = new Map();
-
-// Current sort state
 let sortState = { key: "price", direction: "asc" };
 
 const currencyFmt = new Intl.NumberFormat("en-US", {
@@ -57,26 +24,36 @@ const currencyFmt = new Intl.NumberFormat("en-US", {
 });
 
 async function init() {
-  try {
-    const res = await fetch("./data/listings.json");
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    appData = await res.json();
-  } catch {
-    appData = FALLBACK_DATA;
-  }
-
-  document.getElementById("last-updated").textContent =
-    `Updated: ${appData.meta?.last_updated || "Unknown"}`;
-
+  await loadListingsData();
   initMap();
-  buildCommuteFilterUI();
-  buildTableHeader();
-  bindEvents();
+  bindStaticEvents();
+  syncUIFromData();
   render();
 }
 
+async function loadListingsData() {
+  const res = await fetch(`./data/listings.json?t=${Date.now()}`);
+  if (!res.ok) throw new Error(`Could not load data/listings.json (${res.status})`);
+  appData = await res.json();
+  draftAnchors = (appData.anchors || []).map((a) => ({ ...a, synced: true }));
+}
+
+function syncUIFromData() {
+  document.getElementById("last-updated").textContent =
+    `Updated: ${appData.meta?.last_updated || "Unknown"}`;
+
+  const locs = appData.meta?.search_locations || [];
+  if (locs.length > 0) {
+    document.getElementById("search-locations").value = locs.join("\n");
+  }
+
+  plotAnchors();
+  buildCommuteFilterUI();
+  buildTableHeader();
+}
+
 function initMap() {
-  const firstAnchor = appData.anchors[0] || { lat: 35.78, lng: -78.64 };
+  const firstAnchor = appData.anchors?.[0] || { lat: 39.75, lng: -75.05 };
   map = L.map("map").setView([firstAnchor.lat, firstAnchor.lng], 12);
 
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -86,16 +63,18 @@ function initMap() {
 
   anchorMarkersLayer = L.layerGroup().addTo(map);
   houseMarkersLayer = L.layerGroup().addTo(map);
+}
 
-  // Plot anchor locations once
-  appData.anchors.forEach((anchor, idx) => {
+function plotAnchors() {
+  anchorMarkersLayer.clearLayers();
+  (appData.anchors || []).forEach((anchor, idx) => {
+    if (anchor.lat == null || anchor.lng == null) return;
     const icon = L.divIcon({
       className: "",
       html: `<div class="anchor-pin" style="background:${anchor.color || "#dc2626"}">${idx + 1}</div>`,
       iconSize: [24, 24],
       iconAnchor: [12, 12]
     });
-
     L.marker([anchor.lat, anchor.lng], { icon })
       .bindPopup(`<strong>${anchor.name}</strong><br/>${anchor.address}`)
       .addTo(anchorMarkersLayer);
@@ -106,23 +85,31 @@ function buildCommuteFilterUI() {
   const container = document.getElementById("commute-filters");
   container.innerHTML = "";
 
-  appData.anchors.forEach((anchor, idx) => {
+  draftAnchors.forEach((anchor, idx) => {
     const card = document.createElement("div");
     card.className = "anchor-card";
-    card.style.borderLeftColor = anchor.color || "#2563eb";
+    card.style.borderLeftColor = anchor.color || ANCHOR_COLORS[idx % ANCHOR_COLORS.length];
+
+    const filterInputs = anchor.synced
+      ? `<div class="commute-inputs">
+           <div>
+             <label for="max-min-${anchor.id}">Max Time (min)</label>
+             <input type="number" id="max-min-${anchor.id}" placeholder="Any" min="1" />
+           </div>
+           <div>
+             <label for="max-mi-${anchor.id}">Max Dist (mi)</label>
+             <input type="number" id="max-mi-${anchor.id}" placeholder="Any" min="0.5" step="0.5" />
+           </div>
+         </div>`
+      : `<div class="pending-note">New destination — click <strong>Refresh Listings</strong> to calculate drive times.</div>`;
+
     card.innerHTML = `
-      <div class="anchor-title">${idx + 1}. ${anchor.name}</div>
-      <div class="anchor-addr">${anchor.address}</div>
-      <div class="commute-inputs">
-        <div>
-          <label for="max-min-${anchor.id}">Max Time (min)</label>
-          <input type="number" id="max-min-${anchor.id}" data-anchor="${anchor.id}" data-metric="minutes" placeholder="Any" min="1" />
-        </div>
-        <div>
-          <label for="max-mi-${anchor.id}">Max Dist (mi)</label>
-          <input type="number" id="max-mi-${anchor.id}" data-anchor="${anchor.id}" data-metric="miles" placeholder="Any" min="0.5" step="0.5" />
-        </div>
+      <div class="anchor-header">
+        <div class="anchor-title">${idx + 1}. ${anchor.name}</div>
+        <button class="remove-btn" data-remove-idx="${idx}" title="Remove destination">&times;</button>
       </div>
+      <div class="anchor-addr">${anchor.address}</div>
+      ${filterInputs}
     `;
     container.appendChild(card);
   });
@@ -135,11 +122,11 @@ function buildTableHeader() {
     { key: "price", label: "Price" },
     { key: "beds", label: "Beds / Baths" },
     { key: "sqft", label: "Sq Ft" },
-    ...appData.anchors.map((a) => ({
+    ...(appData.anchors || []).map((a) => ({
       key: `commute:${a.id}:minutes`,
       label: `To ${a.name.split(" ")[0]}`
     })),
-    { key: "source", label: "Listing" }
+    { key: "source", label: "View On" }
   ];
 
   const tr = document.createElement("tr");
@@ -155,21 +142,186 @@ function buildTableHeader() {
   thead.appendChild(tr);
 }
 
-function bindEvents() {
-  const filterIds = ["min-price", "max-price", "min-beds", "min-baths", "property-type"];
-  filterIds.forEach((id) => {
+function bindStaticEvents() {
+  ["min-price", "max-price", "min-beds", "min-baths", "property-type"].forEach((id) => {
     document.getElementById(id).addEventListener("input", render);
   });
 
   document.getElementById("commute-filters").addEventListener("input", render);
 
+  // Remove destination button
+  document.getElementById("commute-filters").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-remove-idx]");
+    if (!btn) return;
+    const idx = parseInt(btn.dataset.removeIdx, 10);
+    draftAnchors.splice(idx, 1);
+    buildCommuteFilterUI();
+    render();
+    showBanner("Destination removed. Click 'Refresh Listings' to save & recalculate.", "info");
+  });
+
+  // Add new destination
+  document.getElementById("add-dest-btn").addEventListener("click", () => {
+    const nameEl = document.getElementById("new-dest-name");
+    const addrEl = document.getElementById("new-dest-addr");
+    const name = nameEl.value.trim();
+    const address = addrEl.value.trim();
+    if (!name || !address) {
+      showBanner("Enter both a destination label and an address.", "error");
+      return;
+    }
+    draftAnchors.push({
+      id: name.toLowerCase().replace(/[^a-z0-9]+/g, "_") + "_" + Date.now(),
+      name,
+      address,
+      color: ANCHOR_COLORS[draftAnchors.length % ANCHOR_COLORS.length],
+      synced: false
+    });
+    nameEl.value = "";
+    addrEl.value = "";
+    buildCommuteFilterUI();
+    showBanner(`Added "${name}". Click 'Refresh Listings' to fetch distances.`, "info");
+  });
+
+  // Reset filters
   document.getElementById("reset-btn").addEventListener("click", () => {
-    document.querySelectorAll(".sidebar input").forEach((el) => (el.value = ""));
+    document.querySelectorAll(".sidebar input[type='number']").forEach((el) => (el.value = ""));
     document.getElementById("min-beds").value = "0";
     document.getElementById("min-baths").value = "0";
     document.getElementById("property-type").value = "ALL";
     render();
   });
+
+  // Refresh Listings button
+  document.getElementById("refresh-btn").addEventListener("click", triggerGitHubRefresh);
+
+  // GitHub Token Modal controls
+  const modal = document.getElementById("token-modal");
+  document.getElementById("token-btn").addEventListener("click", () => {
+    document.getElementById("gh-token-input").value = localStorage.getItem(TOKEN_STORAGE_KEY) || "";
+    modal.classList.remove("hidden");
+  });
+  document.getElementById("close-modal-btn").addEventListener("click", () => modal.classList.add("hidden"));
+  document.getElementById("save-token-btn").addEventListener("click", () => {
+    const val = document.getElementById("gh-token-input").value.trim();
+    if (val) {
+      localStorage.setItem(TOKEN_STORAGE_KEY, val);
+      modal.classList.add("hidden");
+      showBanner("GitHub key saved privately in this browser. Ready to refresh!", "success");
+    }
+  });
+  document.getElementById("clear-token-btn").addEventListener("click", () => {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    document.getElementById("gh-token-input").value = "";
+    showBanner("Saved GitHub key cleared.", "info");
+  });
+}
+
+function showBanner(message, type = "info") {
+  const banner = document.getElementById("status-banner");
+  banner.textContent = message;
+  banner.className = `status-banner ${type === "info" ? "" : type}`;
+}
+
+async function triggerGitHubRefresh() {
+  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+  if (!token) {
+    document.getElementById("token-modal").classList.remove("hidden");
+    return;
+  }
+
+  const locations = document
+    .getElementById("search-locations")
+    .value.split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (locations.length === 0) {
+    showBanner("Enter at least one town or ZIP code before refreshing.", "error");
+    return;
+  }
+
+  const payloadAnchors = draftAnchors.map(({ id, name, address, color }) => ({
+    id, name, address, color
+  }));
+
+  const btn = document.getElementById("refresh-btn");
+  btn.disabled = true;
+  btn.textContent = "Refreshing...";
+  showBanner("Sending search to GitHub Actions...", "info");
+
+  try {
+    const dispatchUrl = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/actions/workflows/${WORKFLOW_FILE}/dispatches`;
+    const res = await fetch(dispatchUrl, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        "Content-Type": "application/json",
+        "X-GitHub-Api-Version": "2022-11-28"
+      },
+      body: JSON.stringify({
+        ref: "main",
+        inputs: {
+          locations_json: JSON.stringify(locations),
+          anchors_json: JSON.stringify(payloadAnchors)
+        }
+      })
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`GitHub API error (${res.status}): ${errText}`);
+    }
+
+    showBanner("GitHub Actions is fetching listings & calculating commutes (~60–90 sec)...", "info");
+    await pollWorkflowUntilDone(token);
+  } catch (err) {
+    showBanner(`Refresh failed: ${err.message}`, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "↻ Refresh Listings";
+  }
+}
+
+async function pollWorkflowUntilDone(token) {
+  const runsUrl = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/actions/workflows/${WORKFLOW_FILE}/runs?per_page=1`;
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/vnd.github+json"
+  };
+
+  // Wait briefly for the new run to register
+  await new Promise((r) => setTimeout(r, 6000));
+
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const res = await fetch(runsUrl, { headers });
+    if (res.ok) {
+      const data = await res.json();
+      const latest = data.workflow_runs?.[0];
+      if (latest) {
+        if (latest.status === "completed") {
+          if (latest.conclusion === "success") {
+            showBanner("Listings updated! Waiting 25s for GitHub Pages to publish...", "success");
+            await new Promise((r) => setTimeout(r, 25000));
+            await loadListingsData();
+            syncUIFromData();
+            render();
+            showBanner(`Done! Loaded ${appData.listings.length} fresh listings.`, "success");
+            return;
+          } else {
+            showBanner(`Workflow finished with status: ${latest.conclusion}. Check GitHub Actions logs.`, "error");
+            return;
+          }
+        } else {
+          showBanner(`GitHub Actions status: ${latest.status} (checking again in 8s)...`, "info");
+        }
+      }
+    }
+    await new Promise((r) => setTimeout(r, 8000));
+  }
+
+  showBanner("Still running in the background—refresh this page in a minute to see new listings.", "info");
 }
 
 function getFilteredListings() {
@@ -179,19 +331,19 @@ function getFilteredListings() {
   const minBaths = parseFloat(document.getElementById("min-baths").value) || 0;
   const propType = document.getElementById("property-type").value;
 
-  // Read every anchor's max minutes & max miles simultaneously
-  const commuteLimits = appData.anchors.map((a) => ({
+  const commuteLimits = (appData.anchors || []).map((a) => ({
     id: a.id,
-    maxMinutes: parseFloat(document.getElementById(`max-min-${a.id}`).value) || Infinity,
-    maxMiles: parseFloat(document.getElementById(`max-mi-${a.id}`).value) || Infinity
+    maxMinutes: parseFloat(document.getElementById(`max-min-${a.id}`)?.value) || Infinity,
+    maxMiles: parseFloat(document.getElementById(`max-mi-${a.id}`)?.value) || Infinity
   }));
 
-  return appData.listings.filter((h) => {
+  return (appData.listings || []).filter((h) => {
     if (h.price < minPrice || h.price > maxPrice) return false;
     if (h.beds < minBeds || h.baths < minBaths) return false;
     if (propType !== "ALL" && h.property_type !== propType) return false;
 
     for (const limit of commuteLimits) {
+      if (limit.maxMinutes === Infinity && limit.maxMiles === Infinity) continue;
       const c = h.commutes?.[limit.id];
       if (!c) return false;
       if (c.minutes > limit.maxMinutes || c.miles > limit.maxMiles) return false;
@@ -217,10 +369,16 @@ function handleSort(key) {
   render();
 }
 
+function buildPortalLinks(h) {
+  const query = encodeURIComponent(h.full_address || `${h.address}, ${h.city}`);
+  const zillowUrl = `https://www.zillow.com/homes/${query}_rb/`;
+  const homesUrl = `https://www.google.com/search?q=${encodeURIComponent(`site:homes.com "${h.address}" ${h.city}`)}`;
+  return { realtorUrl: h.url, zillowUrl, homesUrl };
+}
+
 function render() {
   const filtered = getFilteredListings();
 
-  // Sort results
   filtered.sort((a, b) => {
     const valA = getSortValue(a, sortState.key);
     const valB = getSortValue(b, sortState.key);
@@ -229,14 +387,12 @@ function render() {
     return (valA - valB) * mult;
   });
 
-  // Update header sort indicators
   document.querySelectorAll("#table-head th").forEach((th) => {
     const base = th.textContent.replace(/ [▲▼]$/, "");
-    if (th.dataset.sortKey === sortState.key) {
-      th.textContent = `${base} ${sortState.direction === "asc" ? "▲" : "▼"}`;
-    } else {
-      th.textContent = base;
-    }
+    th.textContent =
+      th.dataset.sortKey === sortState.key
+        ? `${base} ${sortState.direction === "asc" ? "▲" : "▼"}`
+        : base;
   });
 
   document.getElementById("match-count").textContent =
@@ -251,12 +407,14 @@ function renderMap(listings) {
   markerById.clear();
 
   const bounds = [];
-  appData.anchors.forEach((a) => bounds.push([a.lat, a.lng]));
+  (appData.anchors || []).forEach((a) => {
+    if (a.lat != null && a.lng != null) bounds.push([a.lat, a.lng]);
+  });
 
   listings.forEach((h) => {
     bounds.push([h.lat, h.lng]);
-
-    const commuteLines = appData.anchors
+    const links = buildPortalLinks(h);
+    const commuteLines = (appData.anchors || [])
       .map((a) => {
         const c = h.commutes?.[a.id];
         return c ? `<div><strong>${a.name}:</strong> ${c.minutes} min (${c.miles} mi)</div>` : "";
@@ -273,7 +431,9 @@ function renderMap(listings) {
       <strong>${h.address}</strong><br/>
       <strong>${currencyFmt.format(h.price)}</strong> · ${h.beds} bd / ${h.baths} ba<br/>
       <div style="margin:6px 0;font-size:12px;">${commuteLines}</div>
-      <a href="${h.url}" target="_blank" rel="noopener">View on ${h.source} &rarr;</a>
+      <a href="${links.realtorUrl}" target="_blank" rel="noopener">Realtor</a> ·
+      <a href="${links.zillowUrl}" target="_blank" rel="noopener">Zillow</a> ·
+      <a href="${links.homesUrl}" target="_blank" rel="noopener">Homes.com</a>
     `);
 
     marker.on("click", () => highlightRow(h.id));
@@ -291,16 +451,17 @@ function renderTable(listings) {
   tbody.innerHTML = "";
 
   if (listings.length === 0) {
-    const colCount = 5 + appData.anchors.length;
-    tbody.innerHTML = `<tr><td colspan="${colCount}" class="empty-state">No houses match all of your current filters. Try widening a commute limit or price range.</td></tr>`;
+    const colCount = 5 + (appData.anchors?.length || 0);
+    tbody.innerHTML = `<tr><td colspan="${colCount}" class="empty-state">No houses match all of your current filters.</td></tr>`;
     return;
   }
 
   listings.forEach((h) => {
     const tr = document.createElement("tr");
     tr.dataset.id = h.id;
+    const links = buildPortalLinks(h);
 
-    const commuteCells = appData.anchors
+    const commuteCells = (appData.anchors || [])
       .map((a) => {
         const c = h.commutes?.[a.id];
         return c
@@ -316,12 +477,14 @@ function renderTable(listings) {
       </td>
       <td><strong>${currencyFmt.format(h.price)}</strong></td>
       <td>${h.beds} bd / ${h.baths} ba</td>
-      <td>${h.sqft.toLocaleString()}</td>
+      <td>${h.sqft ? h.sqft.toLocaleString() : "—"}</td>
       ${commuteCells}
       <td>
-        <a class="source-link" href="${h.url}" target="_blank" rel="noopener" onclick="event.stopPropagation()">
-          ${h.source} ↗
-        </a>
+        <div class="links-cell" onclick="event.stopPropagation()">
+          <a class="source-link" href="${links.realtorUrl}" target="_blank" rel="noopener">Realtor ↗</a>
+          <a class="source-link alt" href="${links.zillowUrl}" target="_blank" rel="noopener">Zillow</a>
+          <a class="source-link alt" href="${links.homesUrl}" target="_blank" rel="noopener">Homes</a>
+        </div>
       </td>
     `;
 

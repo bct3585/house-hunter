@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>House Hunter — Multi-Location Commute Dashboard</title>
 
-  <!-- Leaflet CSS (Free, no API key required) -->
   <link
     rel="stylesheet"
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -22,13 +21,40 @@
     </div>
     <div class="top-stats">
       <span id="match-count" class="match-pill">0 matches</span>
+      <button id="refresh-btn" class="btn-primary">↻ Refresh Listings</button>
+      <button id="token-btn" class="btn-secondary" title="Connect GitHub token for one-click refresh">⚙ GitHub Key</button>
       <button id="reset-btn" class="btn-secondary">Reset Filters</button>
     </div>
   </header>
 
+  <div id="status-banner" class="status-banner hidden"></div>
+
   <div class="layout">
-    <!-- Left Filter Sidebar -->
+    <!-- Left Sidebar -->
     <aside class="sidebar">
+      <!-- Town / Search Area -->
+      <section class="filter-group">
+        <h2>Target Town / Area</h2>
+        <p class="helper-text">Enter one town or ZIP code per line, then click <strong>Refresh Listings</strong>.</p>
+        <textarea id="search-locations" rows="3" placeholder="e.g.&#10;Washington Township, NJ&#10;Cherry Hill, NJ"></textarea>
+      </section>
+
+      <!-- Common Destinations & Commute Filters -->
+      <section class="filter-group">
+        <h2>Common Destinations</h2>
+        <p class="helper-text">Filter live by max drive time/distance, or add/remove destinations and refresh.</p>
+
+        <div id="commute-filters"></div>
+
+        <div class="add-dest-box">
+          <div class="add-dest-title">+ Add Destination</div>
+          <input type="text" id="new-dest-name" placeholder="Label (e.g. Work, Gym, Parents)" />
+          <input type="text" id="new-dest-addr" placeholder="Full address or Town, ST" />
+          <button id="add-dest-btn" class="btn-secondary full-width" type="button">Add to List</button>
+        </div>
+      </section>
+
+      <!-- Standard Filters -->
       <section class="filter-group">
         <h2>Standard Filters</h2>
 
@@ -70,18 +96,13 @@
           <option value="Single Family">Single Family</option>
           <option value="Townhouse">Townhouse</option>
           <option value="Condo">Condo</option>
+          <option value="Multi-Family">Multi-Family</option>
+          <option value="Other">Other</option>
         </select>
-      </section>
-
-      <section class="filter-group">
-        <h2>Multi-Location Commutes</h2>
-        <p class="helper-text">Filter simultaneously by max drive time and distance to every anchor.</p>
-        <!-- Dynamically populated from data/listings.json -->
-        <div id="commute-filters"></div>
       </section>
     </aside>
 
-    <!-- Main Workspace: Map + Sortable Table -->
+    <!-- Main Workspace -->
     <main class="main-content">
       <div class="map-container">
         <div id="map"></div>
@@ -102,7 +123,27 @@
     </main>
   </div>
 
-  <!-- Leaflet JS -->
+  <!-- One-Time GitHub Token Modal -->
+  <div id="token-modal" class="modal hidden">
+    <div class="modal-card">
+      <h3>Connect GitHub for One-Click Refresh</h3>
+      <p class="helper-text">
+        Paste a GitHub <strong>Fine-Grained Personal Access Token</strong> with
+        <strong>Actions: Read and write</strong> permission on <code>HouseFinder</code>.
+        It is saved <em>only</em> in your browser's local storage and is never uploaded to GitHub.
+      </p>
+      <label class="field-label" for="gh-token-input">GitHub Token</label>
+      <input type="password" id="gh-token-input" placeholder="github_pat_..." />
+      <div class="modal-actions">
+        <button id="clear-token-btn" class="btn-secondary" type="button">Clear Saved Key</button>
+        <div>
+          <button id="close-modal-btn" class="btn-secondary" type="button">Cancel</button>
+          <button id="save-token-btn" class="btn-primary" type="button">Save Key</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="

@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime, timezone
@@ -15,7 +16,8 @@ OUTPUT_PATH = ROOT_DIR / "data" / "listings.json"
 
 ORS_GEOCODE_URL = "https://api.openrouteservice.org/geocode/search"
 ORS_MATRIX_URL = "https://api.openrouteservice.org/v2/matrix/driving-car"
-BATCH_SIZE = 50  # Keeps every batch well under ORS's 3,500 origin-destination pair limit
+BATCH_SIZE = 50
+DEFAULT_COLORS = ["#dc2626", "#7c3aed", "#059669", "#d97706", "#0284c7", "#db2777"]
 
 
 def clean_str(value, default=""):
@@ -38,6 +40,11 @@ def safe_int(value, default=0):
     return int(round(num)) if num is not None else default
 
 
+def slugify(text, fallback):
+    slug = re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+    return slug or fallback
+
+
 def normalize_property_type(raw_style):
     s = clean_str(raw_style).upper()
     if "SINGLE" in s:
@@ -51,8 +58,60 @@ def normalize_property_type(raw_style):
     return "Other"
 
 
+def apply_workflow_overrides(config):
+    """Apply towns/destinations passed from the website's Refresh button."""
+    loc_raw = os.environ.get("INPUT_LOCATIONS_JSON", "").strip()
+    if loc_raw:
+        parsed_locs = json.loads(loc_raw)
+        cleaned_locs = [str(x).strip() for x in parsed_locs if str(x).strip()]
+        if cleaned_locs:
+            config["search"]["locations"] = cleaned_locs
+            print(f"Updated search locations from UI: {cleaned_locs}")
+
+    anchors_raw = os.environ.get("INPUT_ANCHORS_JSON", "").strip()
+    if anchors_raw:
+        existing_by_addr = {
+            a.get("address", "").strip().lower(): a
+            for a in config.get("anchors", [])
+            if a.get("lat") is not None and a.get("lng") is not None
+        }
+        parsed_anchors = json.loads(anchors_raw)
+        new_anchors = []
+        used_ids = set()
+
+        for idx, item in enumerate(parsed_anchors):
+            name = str(item.get("name", "")).strip()
+            address = str(item.get("address", "")).strip()
+            if not name or not address:
+                continue
+
+            base_id = str(item.get("id") or slugify(name, f"dest_{idx + 1}")).strip()
+            unique_id = base_id
+            counter = 2
+            while unique_id in used_ids:
+                unique_id = f"{base_id}_{counter}"
+                counter += 1
+            used_ids.add(unique_id)
+
+            # Reuse saved coordinates if this address was already geocoded
+            cached = existing_by_addr.get(address.lower(), {})
+            new_anchors.append({
+                "id": unique_id,
+                "name": name,
+                "address": address,
+                "color": item.get("color") or DEFAULT_COLORS[idx % len(DEFAULT_COLORS)],
+                "lat": item.get("lat") if item.get("lat") is not None else cached.get("lat"),
+                "lng": item.get("lng") if item.get("lng") is not None else cached.get("lng"),
+            })
+
+        if new_anchors:
+            config["anchors"] = new_anchors
+            print(f"Updated {len(new_anchors)} destinations from UI.")
+
+    return config
+
+
 def geocode_address(address, api_key):
-    """Convert a street address into (lat, lng) using OpenRouteService."""
     resp = requests.get(
         ORS_GEOCODE_URL,
         params={"api_key": api_key, "text": address, "size": 1},
@@ -61,26 +120,25 @@ def geocode_address(address, api_key):
     resp.raise_for_status()
     features = resp.json().get("features", [])
     if not features:
-        raise ValueError(f"Could not geocode anchor address: {address}")
+        raise ValueError(f"Could not geocode destination address: {address}")
     lng, lat = features[0]["geometry"]["coordinates"]
     return round(float(lat), 6), round(float(lng), 6)
 
 
 def resolve_anchors(anchors, api_key):
-    """Ensure every anchor has valid lat/lng coordinates."""
     resolved = []
-    for anchor in anchors:
+    for idx, anchor in enumerate(anchors):
         lat = anchor.get("lat")
         lng = anchor.get("lng")
         if lat is None or lng is None:
-            print(f"Geocoding anchor '{anchor['name']}': {anchor['address']}")
+            print(f"Geocoding '{anchor['name']}': {anchor['address']}")
             lat, lng = geocode_address(anchor["address"], api_key)
             time.sleep(1)
         resolved.append({
             "id": anchor["id"],
             "name": anchor["name"],
             "address": anchor["address"],
-            "color": anchor.get("color", "#dc2626"),
+            "color": anchor.get("color") or DEFAULT_COLORS[idx % len(DEFAULT_COLORS)],
             "lat": lat,
             "lng": lng,
         })
@@ -88,10 +146,9 @@ def resolve_anchors(anchors, api_key):
 
 
 def fetch_listings(search_cfg):
-    """Pull active for-sale listings using HomeHarvest for each configured location."""
     locations = search_cfg.get("locations", [])
     if not locations:
-        raise ValueError("data/config.json must contain at least one entry in search.locations")
+        raise ValueError("At least one town or ZIP code is required.")
 
     frames = []
     for loc in locations:
@@ -119,7 +176,6 @@ def fetch_listings(search_cfg):
 
     combined = pd.concat(frames, ignore_index=True)
 
-    # Deduplicate across overlapping city/ZIP searches
     if "property_id" in combined.columns:
         combined = combined.drop_duplicates(subset=["property_id"])
     elif "formatted_address" in combined.columns:
@@ -133,20 +189,20 @@ def fetch_listings(search_cfg):
         lng = safe_float(row.get("longitude"))
         price = safe_int(row.get("list_price"), 0)
 
-        # Skip listings missing coordinates or a valid asking price
         if lat is None or lng is None or price <= 0:
             continue
 
         street = clean_str(row.get("street"))
         unit = clean_str(row.get("unit"))
-        if unit and unit not in street:
-            address = f"{street} {unit}".strip()
-        else:
-            address = street or clean_str(row.get("formatted_address"), "Address Unavailable")
+        address = f"{street} {unit}".strip() if (unit and unit not in street) else (
+            street or clean_str(row.get("formatted_address"), "Address Unavailable")
+        )
 
         city_part = clean_str(row.get("city"))
         state_part = clean_str(row.get("state"))
+        zip_part = clean_str(row.get("zip_code"))
         city_display = f"{city_part}, {state_part}".strip(", ")
+        full_query = f"{address}, {city_display} {zip_part}".strip()
 
         full_baths = safe_float(row.get("full_baths"), 0.0)
         half_baths = safe_float(row.get("half_baths"), 0.0)
@@ -154,12 +210,11 @@ def fetch_listings(search_cfg):
         if total_baths == 0.0:
             total_baths = safe_float(row.get("baths"), 0.0) or 0.0
 
-        listing_id = clean_str(row.get("property_id")) or f"home_{idx}"
-
         listings.append({
-            "id": listing_id,
+            "id": clean_str(row.get("property_id")) or f"home_{idx}",
             "address": address,
             "city": city_display,
+            "full_address": full_query,
             "price": price,
             "beds": safe_int(row.get("beds"), 0),
             "baths": round(total_baths, 1),
@@ -175,18 +230,18 @@ def fetch_listings(search_cfg):
         if len(listings) >= max_listings:
             break
 
-    print(f"Cleaned & deduplicated listings ready for routing: {len(listings)}")
+    print(f"Cleaned listings ready for routing: {len(listings)}")
     return listings
 
 
 def compute_commutes(listings, anchors, api_key):
-    """Call OpenRouteService Matrix API in batches to calculate drive time & distance."""
+    if not anchors:
+        return
+
     headers = {
         "Authorization": api_key,
         "Content-Type": "application/json",
     }
-
-    # OpenRouteService expects [longitude, latitude]
     anchor_coords = [[a["lng"], a["lat"]] for a in anchors]
     num_anchors = len(anchors)
 
@@ -220,7 +275,6 @@ def compute_commutes(listings, anchors, api_key):
                         "miles": round(dist_mi, 1),
                     }
 
-        # Pause briefly between batches to stay well within per-minute rate limits
         if start + BATCH_SIZE < len(listings):
             time.sleep(2)
 
@@ -234,22 +288,27 @@ def main():
     with open(CONFIG_PATH, "r", encoding="utf-8") as f:
         config = json.load(f)
 
-    anchors = resolve_anchors(config["anchors"], api_key)
-    listings = fetch_listings(config["search"])
+    config = apply_workflow_overrides(config)
+    anchors = resolve_anchors(config.get("anchors", []), api_key)
+    config["anchors"] = anchors
 
+    # Persist any updated towns/destinations + resolved coordinates back to config.json
+    with open(CONFIG_PATH, "w", encoding="utf-8") as f:
+        json.dump(config, f, indent=2)
+
+    listings = fetch_listings(config["search"])
     if not listings:
-        print("WARNING: 0 listings fetched. Keeping existing listings.json untouched.", file=sys.stderr)
+        print("WARNING: 0 listings fetched. Keeping existing listings.json.", file=sys.stderr)
         sys.exit(1)
 
     compute_commutes(listings, anchors, api_key)
-
-    # Drop any house that failed routing to all anchors
-    routed_listings = [h for h in listings if h["commutes"]]
+    routed_listings = [h for h in listings if not anchors or h["commutes"]]
 
     output = {
         "meta": {
             "last_updated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
             "total_listings": len(routed_listings),
+            "search_locations": config["search"]["locations"],
         },
         "anchors": anchors,
         "listings": routed_listings,

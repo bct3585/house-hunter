@@ -1,0 +1,39 @@
+{
+  "search": {
+    "locations": ["Raleigh, NC", "Cary, NC"],
+    "listing_type": "for_sale",
+    "past_days": 60,
+    "exclude_pending": true,
+    "price_min": 250000,
+    "price_max": 750000,
+    "beds_min": 2,
+    "baths_min": 1.5,
+    "max_listings": 200
+  },
+  "anchors": [
+    {
+      "id": "work",
+      "name": "Work (Downtown)",
+      "address": "150 Fayetteville St, Raleigh, NC",
+      "color": "#dc2626",
+      "lat": null,
+      "lng": null
+    },
+    {
+      "id": "parents",
+      "name": "Parents' House",
+      "address": "300 S Academy St, Cary, NC",
+      "color": "#7c3aed",
+      "lat": null,
+      "lng": null
+    },
+    {
+      "id": "grocery",
+      "name": "Grocery Store",
+      "address": "4209 Lassiter Mill Rd, Raleigh, NC",
+      "color": "#059669",
+      "lat": null,
+      "lng": null
+    }
+  ]
+}
